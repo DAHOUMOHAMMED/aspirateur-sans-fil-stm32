@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
+#include "battery.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -62,7 +63,23 @@ static void MX_TIM6_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static uint16_t adc_read(void)
+{
+  static uint16_t last = 0;
+  HAL_ADC_Start(&hadc1);
+  if (HAL_ADC_PollForConversion(&hadc1, 1) == HAL_OK)
+  {
+    last = (uint16_t)HAL_ADC_GetValue(&hadc1);
+  }
+  return last;            // si la mesure échoue, on garde la dernière valeur valide
+}
 
+static void leds_update(bat_state_t s)
+{
+  HAL_GPIO_WritePin(LED_GREEN_GPIO_Port,  LED_GREEN_Pin,  (s == BAT_OK)    ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_ORANGE_GPIO_Port, LED_ORANGE_Pin, (s == BAT_LOW)   ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_RED_GPIO_Port,    LED_RED_Pin,    (s == BAT_EMPTY) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+}
 /* USER CODE END 0 */
 
 /**
@@ -110,32 +127,34 @@ int main(void)
 
     /* USER CODE BEGIN 3 */
 	  if (tick_10ms)
-	  {
-		  tick_10ms = 0;
-		  static uint16_t ticks = 0;
-		  ticks++;
+	      {
+	        tick_10ms = 0;
+	        static uint16_t ticks = 0;
+	        ticks++;
 
-		  // Toutes les 500 ms (50 ticks) : LED de vie
-		  if (ticks % 50 == 0)
-		  {
-			  HAL_GPIO_TogglePin(LED_GREEN_GPIO_Port, LED_GREEN_Pin);
-		  }
+	        // Toutes les 10 ms : mesure + logique batterie + LEDs
+	        battery_update(adc_read());
+	        leds_update(battery_get_state());
 
-		  // Toutes les 100 ms (10 ticks) : mesure ADC + envoi au PC
-		  if (ticks % 10 == 0)
-		  {
-			  HAL_ADC_Start(&hadc1);
-			  HAL_ADC_PollForConversion(&hadc1, 1);
-			  uint32_t raw = HAL_ADC_GetValue(&hadc1);
+	        // Toutes les 500 ms : LED de vie (LD2, sur la carte)
+	        if (ticks % 50 == 0)
+	        {
+	          HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+	        }
 
-			  char buf[32];
-			  int len = snprintf(buf, sizeof(buf), "ADC=%lu\r\n", raw);
-			  HAL_UART_Transmit(&huart2, (uint8_t*)buf, len, 10);
-		  }
-	  }
+	        // Toutes les 100 ms : envoi au PC
+	        if (ticks % 10 == 0)
+	        {
+	          char buf[48];
+	          int len = snprintf(buf, sizeof(buf), "VBAT=%lu mV  ETAT=%s\r\n",
+	                             battery_get_mv(), battery_state_name(battery_get_state()));
+	          HAL_UART_Transmit(&huart2, (uint8_t*)buf, len, 10);
+	        }
+	      }
+	    }
   }
   /* USER CODE END 3 */
-}
+
 
 /**
   * @brief System Clock Configuration
