@@ -25,6 +25,7 @@
 #include "battery.h"
 #include "motor.h"
 #include "app.h"
+#include "current.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -67,23 +68,39 @@ static void MX_TIM3_Init(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static uint16_t adc_read(void)
+/* Mesure une voie de l'ADC. N'écrit dans *out que si la mesure réussit :
+   en cas d'échec, on garde la dernière valeur valide. */
+static void adc_read_channel(uint32_t channel, uint16_t *out)
 {
-  static uint16_t last = 0;
+  ADC_ChannelConfTypeDef cfg = {0};
+  cfg.Channel      = channel;
+  cfg.Rank         = 1;
+  cfg.SamplingTime = ADC_SAMPLETIME_84CYCLES;
+  HAL_ADC_ConfigChannel(&hadc1, &cfg);        // choisit la voie à mesurer
+
   HAL_ADC_Start(&hadc1);
   if (HAL_ADC_PollForConversion(&hadc1, 1) == HAL_OK)
   {
-    last = (uint16_t)HAL_ADC_GetValue(&hadc1);
+    *out = (uint16_t)HAL_ADC_GetValue(&hadc1);
   }
-  return last;            // si la mesure échoue, on garde la dernière valeur valide
+  HAL_ADC_Stop(&hadc1);
 }
 
-static void leds_update(bat_state_t s)
+static void leds_update(bat_state_t bat, app_state_t st, uint16_t ticks)
 {
-  HAL_GPIO_WritePin(LED_GREEN_GPIO_Port,  LED_GREEN_Pin,  (s == BAT_OK)    ? GPIO_PIN_SET : GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(LED_ORANGE_GPIO_Port, LED_ORANGE_Pin, (s == BAT_LOW)   ? GPIO_PIN_SET : GPIO_PIN_RESET);
-  HAL_GPIO_WritePin(LED_RED_GPIO_Port,    LED_RED_Pin,    (s == BAT_EMPTY) ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  if (st == ST_FAULT)
+  {
+    /* Défaut : seule la LED rouge clignote rapidement (5 Hz) */
+    HAL_GPIO_WritePin(LED_GREEN_GPIO_Port,  LED_GREEN_Pin,  GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(LED_ORANGE_GPIO_Port, LED_ORANGE_Pin, GPIO_PIN_RESET);
+    if (ticks % 10 == 0) HAL_GPIO_TogglePin(LED_RED_GPIO_Port, LED_RED_Pin);
+    return;
+  }
+  HAL_GPIO_WritePin(LED_GREEN_GPIO_Port,  LED_GREEN_Pin,  (bat == BAT_OK)    ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_ORANGE_GPIO_Port, LED_ORANGE_Pin, (bat == BAT_LOW)   ? GPIO_PIN_SET : GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(LED_RED_GPIO_Port,    LED_RED_Pin,    (bat == BAT_EMPTY) ? GPIO_PIN_SET : GPIO_PIN_RESET);
 }
+
 /* USER CODE END 0 */
 
 /**
@@ -131,40 +148,50 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-    /* USER CODE BEGIN 3 */
-	  if (tick_10ms)
-	     {
-	       tick_10ms = 0;
-	       static uint16_t ticks = 0;
-	       ticks++;
+	    /* USER CODE BEGIN 3 */
+	    if (tick_10ms)
+	    {
+	      tick_10ms = 0;
+	      static uint16_t ticks   = 0;
+	      static uint16_t raw_bat = 0;
+	      static uint16_t raw_cur = 0;
+	      ticks++;
 
-	       // Toutes les 10 ms
-	       battery_update(adc_read());       // 1. mesurer
-	       app_step();                       // 2. décider (machine à états + moteur)
-	       leds_update(battery_get_state()); // 3. afficher
+	      // 1. Mesurer
+	      adc_read_channel(ADC_CHANNEL_0, &raw_bat);   // A0 : batterie
+	      adc_read_channel(ADC_CHANNEL_1, &raw_cur);   // A1 : courant
+	      battery_update(raw_bat);
+	      current_update(raw_cur);
 
-	       // Toutes les 500 ms : LED de vie
-	       if (ticks % 50 == 0)
-	       {
-	         HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
-	       }
+	      // 2. Décider
+	      app_step();
 
-	       // Toutes les 100 ms : envoi au PC
-	       if (ticks % 10 == 0)
-	       {
-	         char buf[64];
-	         int len = snprintf(buf, sizeof(buf), "VBAT=%lu mV  BAT=%s  ETAT=%s  MOTEUR=%u%%\r\n",
-	                            battery_get_mv(),
-	                            battery_state_name(battery_get_state()),
-	                            app_state_name(app_get_state()),
-	                            motor_get_pct());
-	         HAL_UART_Transmit(&huart2, (uint8_t*)buf, len, 10);
-	       }
-	     }
-	   }
-  }
-  /* USER CODE END 3 */
+	      // 3. Afficher
+	      leds_update(battery_get_state(), app_get_state(), ticks);
 
+	      // LED de vie
+	      if (ticks % 50 == 0)
+	      {
+	        HAL_GPIO_TogglePin(LD2_GPIO_Port, LD2_Pin);
+	      }
+
+	      // Envoi au PC toutes les 100 ms
+	      if (ticks % 10 == 0)
+	      {
+	        char buf[96];
+	        int len = snprintf(buf, sizeof(buf),
+	                           "VBAT=%lu mV  BAT=%s  I=%lu mA  ETAT=%s  MOTEUR=%u%%\r\n",
+	                           battery_get_mv(),
+	                           battery_state_name(battery_get_state()),
+	                           current_get_ma(),
+	                           app_state_name(app_get_state()),
+	                           motor_get_pct());
+	        HAL_UART_Transmit(&huart2, (uint8_t*)buf, len, 10);
+	      }
+	    }
+	  }
+	  /* USER CODE END 3 */
+}
 
 /**
   * @brief System Clock Configuration

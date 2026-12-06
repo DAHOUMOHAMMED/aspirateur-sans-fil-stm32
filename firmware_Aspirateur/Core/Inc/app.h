@@ -8,11 +8,14 @@
 #ifndef APP_H
 #define APP_H
 
+
+
 typedef enum
 {
     ST_OFF = 0,
     ST_ECO,
-    ST_LOW_BAT
+    ST_LOW_BAT,
+	ST_FAULT
 } app_state_t;
 
 void         app_step(void);                    // à appeler toutes les 10 ms

@@ -9,6 +9,7 @@
 #include "main.h"
 #include "battery.h"
 #include "motor.h"
+#include "current.h"
 
 #define ECO_PCT          60u
 #define LOW_BAT_PCT      30u
@@ -46,34 +47,53 @@ void app_step(void)
     uint8_t     press = trigger_pressed_event();
     bat_state_t bat   = battery_get_state();
 
-    /* ---- 1. Transitions : dans quel état dois-je être ? ---- */
+    /* Surintensité : seulement si le moteur tourne */
+    uint8_t overcurrent = (motor_get_pct() > 0u) && current_is_overcurrent();
+
+    /* ---- 1. Transitions ---- */
     switch (state)
     {
     case ST_OFF:
-        if (press && bat != BAT_EMPTY)             // démarrage interdit si batterie vide
+        if (press && bat != BAT_EMPTY)
             state = (bat == BAT_LOW) ? ST_LOW_BAT : ST_ECO;
         break;
 
     case ST_ECO:
-        if (press || bat == BAT_EMPTY)  state = ST_OFF;
-        else if (bat == BAT_LOW)        state = ST_LOW_BAT;
+        if (overcurrent)                    // SÉCURITÉ EN PREMIER
+        {
+            motor_emergency_stop();         // coupure immédiate, sans rampe
+            state = ST_FAULT;
+        }
+        else if (press || bat == BAT_EMPTY) state = ST_OFF;
+        else if (bat == BAT_LOW)            state = ST_LOW_BAT;
         break;
 
     case ST_LOW_BAT:
-        if (press || bat == BAT_EMPTY)  state = ST_OFF;
-        else if (bat == BAT_OK)         state = ST_ECO;
+        if (overcurrent)
+        {
+            motor_emergency_stop();
+            state = ST_FAULT;
+        }
+        else if (press || bat == BAT_EMPTY) state = ST_OFF;
+        else if (bat == BAT_OK)             state = ST_ECO;
+        break;
+
+    case ST_FAULT:
+        /* Sortie seulement si l'utilisateur appuie ET que le courant est redevenu normal */
+        if (press && !current_is_overcurrent()) state = ST_OFF;
         break;
     }
 
-    /* ---- 2. Sorties : que fait le moteur dans cet état ? ---- */
+    /* ---- 2. Sorties ---- */
     switch (state)
     {
     case ST_OFF:     motor_set_target(0);           break;
     case ST_ECO:     motor_set_target(ECO_PCT);     break;
     case ST_LOW_BAT: motor_set_target(LOW_BAT_PCT); break;
+    case ST_FAULT:   motor_set_target(0);           break;
     }
 
-    motor_task();   // applique la rampe vers la consigne
+    motor_task();
 }
 
 app_state_t app_get_state(void) { return state; }
@@ -85,6 +105,7 @@ const char *app_state_name(app_state_t s)
     case ST_OFF:     return "OFF";
     case ST_ECO:     return "ECO";
     case ST_LOW_BAT: return "LOW_BAT";
+    case ST_FAULT:   return "FAULT";
     }
     return "?";
 }
