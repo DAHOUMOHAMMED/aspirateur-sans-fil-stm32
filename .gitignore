@@ -1,0 +1,22 @@
+# --- Workspace STM32CubeIDE ---
+.metadata/
+RemoteSystemsTempFiles/
+.settings/
+
+# --- Compilation STM32 ---
+Debug/
+Release/
+*.o
+*.d
+*.elf
+*.map
+*.list
+*.su
+*.cyclo
+*.log
+
+# --- Interface C# (Visual Studio) ---
+bin/
+obj/
+.vs/
+*.user
