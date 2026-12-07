@@ -14,6 +14,7 @@ typedef enum
 {
     ST_OFF = 0,
     ST_ECO,
+	ST_BOOST,
     ST_LOW_BAT,
 	ST_FAULT
 } app_state_t;

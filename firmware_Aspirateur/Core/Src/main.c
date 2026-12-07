@@ -148,7 +148,7 @@ int main(void)
   {
     /* USER CODE END WHILE */
 
-	    /* USER CODE BEGIN 3 */
+    /* USER CODE BEGIN 3 */
 	    if (tick_10ms)
 	    {
 	      tick_10ms = 0;
@@ -178,19 +178,20 @@ int main(void)
 	      // Envoi au PC toutes les 100 ms
 	      if (ticks % 10 == 0)
 	      {
-	        char buf[96];
-	        int len = snprintf(buf, sizeof(buf),
-	                           "VBAT=%lu mV  BAT=%s  I=%lu mA  ETAT=%s  MOTEUR=%u%%\r\n",
-	                           battery_get_mv(),
-	                           battery_state_name(battery_get_state()),
-	                           current_get_ma(),
+	        uint8_t fault = (app_get_state() == ST_FAULT) ? 1u : 0u;
+
+	        char buf[64];
+	        int len = snprintf(buf, sizeof(buf), "$STAT,%s,%lu,%lu,%u,%u\r\n",
 	                           app_state_name(app_get_state()),
-	                           motor_get_pct());
+	                           battery_get_mv(),
+	                           current_get_ma(),
+	                           motor_get_pct(),
+	                           fault);
 	        HAL_UART_Transmit(&huart2, (uint8_t*)buf, len, 10);
 	      }
 	    }
 	  }
-	  /* USER CODE END 3 */
+  /* USER CODE END 3 */
 }
 
 /**
@@ -461,6 +462,12 @@ static void MX_GPIO_Init(void)
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
   GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(TRIGGER_GPIO_Port, &GPIO_InitStruct);
+
+  /*Configure GPIO pin : MODE_Pin */
+  GPIO_InitStruct.Pin = MODE_Pin;
+  GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
+  HAL_GPIO_Init(MODE_GPIO_Port, &GPIO_InitStruct);
 
   /* USER CODE BEGIN MX_GPIO_Init_2 */
 
